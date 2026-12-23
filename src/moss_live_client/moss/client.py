@@ -13,8 +13,9 @@ ENDPOINT = "wss://api.mosi.cn/v1/realtime"
 
 
 class MossClient:
-    def __init__(self, config: MossConfig):
+    def __init__(self, config: MossConfig, video=None):
         self.config = config
+        self.video = video
         self.session_id = None
         self.ws = None
         self.on_usage = self.on_standby = None
@@ -24,6 +25,9 @@ class MossClient:
         self._reset_connection()
 
     def _reset_connection(self):
+        self._samples = 0
+        self.video_stream = None
+        self._video_open = False
         self._context = None
         self._turns = {}
         self._pending = {}
@@ -56,8 +60,21 @@ class MossClient:
             if voice.get("name") != config.voice_name:
                 raise ValueError("音色回执与配置不一致")
         await self._request("session.update", "session.updated", session=protocol.session_options(config))
-        media = await self._request("media.configure", "media.configured", **protocol.media_options())
-        protocol.check_media(media)
+        options = protocol.media_options()
+        if self.video:
+            await self.ws.send('{"action":"media.mode","binary_protocol":"tagged-v1"}')
+            options["video"] = {"stream": {
+                "codecs": ["vp8"], "fps": self.video.fps,
+                "max_long_side": min(1920, max(128, self.video.width, self.video.height)),
+            }}
+        negotiated = await self._request("media.configure", "media.configured", **options)
+        protocol.check_media(negotiated)
+        if self.video:
+            stream = negotiated.get("video", {}).get("stream") or {}
+            if stream.get("codec") == "vp8":
+                self.video_stream = stream
+            else:
+                logger.warning("服务端未协商到 VP8，继续语音通话")
         output = {k: getattr(config, k) for k in ("speed", "volume_db") if getattr(config, k) is not None}
         if output:
             await self._request("media.output.configure", "media.output.configured", **output)
@@ -114,7 +131,26 @@ class MossClient:
 
     def send_audio(self, pcm):
         if self._outbox is not None and not self.closing:
-            self._outbox.put_nowait(pcm)
+            self._outbox.put_nowait(b"\x00" + pcm if self.video else pcm)
+            self._samples += len(pcm) // 2
+
+    def audio_samples(self):
+        return self._samples
+
+    def send_video(self, payload, timestamp, keyframe):
+        if self._outbox is None or self.closing or not self.video_stream:
+            return
+        if not self._video_open:
+            if not keyframe:
+                return
+            self._send_event("video.state", source="camera", enabled=True)
+            self._video_open = True
+        self._outbox.put_nowait(media.video_frame(payload, timestamp, keyframe))
+
+    def close_video(self):
+        if self._video_open:
+            self._send_event("video.state", source="camera", enabled=False)
+            self._video_open = False
 
     def _send_event(self, action, **data):
         if self._outbox is not None and not self.closing:

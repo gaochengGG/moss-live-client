@@ -7,11 +7,17 @@ from .audio.speaker import Speaker
 from .config import Config
 from .logger import logger
 from .moss.client import MossClient
+from .video.camera import Video
 
 
 class App:
     def __init__(self, config: Config):
-        self.client = MossClient(config.moss)
+        self.client = MossClient(config.moss, config.video if config.video.enabled else None)
+        self.video = None
+        self._paused = False
+        if config.video.enabled:
+            self.video = Video(config.video, self.client.audio_samples, self.client.send_video,
+                               self.client.close_video)
         self.mic = Microphone(config.audio.microphone, 16000, self.client.send_audio)
         self.speaker = Speaker(config.audio.speaker, 48000, self.client.chunk_completed,
                                self.client.playback_stopped)
@@ -32,6 +38,12 @@ class App:
         logger.bind(role="助手").info("{}{}", text, " [已打断]" if interrupted else "")
 
     def _standby(self, paused):
+        self._paused = paused
+        if self.video and self.client.video_stream:
+            if paused:
+                self.video.pause()
+            else:
+                self.video.resume()
         logger.info("进入语音待机" if paused else "语音唤醒")
 
     def _stop_audio(self):
@@ -63,7 +75,12 @@ class App:
                 sd._initialize()
 
     async def _session(self):
+        self._paused = False
         await self.client.connect()
+        if self.video and self.client.video_stream:
+            self.video.start(self.client.video_stream)
+            if not self._paused:
+                self.video.resume()
         await self.client.run()
 
     async def _call(self):
@@ -82,6 +99,8 @@ class App:
         finally:
             session.cancel()
             await asyncio.gather(session, return_exceptions=True)
+            if self.video:
+                self.video.pause()
             self.speaker.clear()
             await self.client.disconnect()
 
@@ -102,3 +121,5 @@ class App:
                 logger.info("正在重新连接")
         finally:
             self._stop_audio()
+            if self.video:
+                await self.video.stop()
