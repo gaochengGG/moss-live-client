@@ -13,6 +13,8 @@ ENDPOINT = "wss://api.mosi.cn/v1/realtime"
 
 
 class MossClient:
+    """处理单次 WebSocket 连接的协议和媒体收发，重连时复用已绑定的回调。"""
+
     def __init__(self, config: MossConfig, video=None, tools=()):
         self.config = config
         self.tools = tools
@@ -27,6 +29,7 @@ class MossClient:
         self._reset_connection()
 
     def _reset_connection(self):
+        # 会话上下文由服务端维护。保留 session_id，清空旧连接的媒体和调用记录。
         self._samples = 0
         self.video_stream = None
         self._video_open = False
@@ -87,6 +90,7 @@ class MossClient:
         logger.info("MOSS 会话已就绪")
 
     async def _request(self, action, expected, **params):
+        """初始化时逐项等待配置回执，同时处理期间到达的待机等事件。"""
         logger.bind(file_only=True).debug("发送 {} {}", action, params)
         await self.ws.send(json.dumps({"action": action, **params}))
         async with asyncio.timeout(15):
@@ -106,6 +110,7 @@ class MossClient:
 
     async def run(self):
         await self.ws.send('{"action":"mic_state","enabled":true}')
+        # 本次连接共用一个发送队列，保证媒体和控制消息按入队顺序发送。
         self._outbox = asyncio.Queue()
         sender = asyncio.create_task(self._send())
         receiver = asyncio.create_task(self._receive())
@@ -127,6 +132,7 @@ class MossClient:
         while not self.closed:
             message = await self.ws.recv()
             if isinstance(message, bytes):
+                # response.audio.context 只描述紧随其后的一个 PCM 片段。
                 chunk = media.audio_chunk(self._context, message)
                 self._context = None
                 self._pending.setdefault(chunk.response_id, set()).add(chunk.chunk_id)
@@ -137,6 +143,7 @@ class MossClient:
 
     def send_audio(self, pcm):
         if self._outbox is not None and not self.closing:
+            # tagged-v1 对整条连接生效，暂停视频时音频仍需带 0x00 前缀。
             self._outbox.put_nowait(b"\x00" + pcm if self.video else pcm)
             self._samples += len(pcm) // 2
 
@@ -176,6 +183,7 @@ class MossClient:
         self._finish_playback(run_id)
 
     def _finish_playback(self, run_id):
+        # 服务端发完音频和本地播完最后一块的先后顺序不固定，两者都完成才回执。
         if run_id in self._done and not self._pending.get(run_id):
             self._done.remove(run_id)
             self._pending.pop(run_id, None)
@@ -191,12 +199,14 @@ class MossClient:
         )
 
     def _tool_call(self, data):
+        # 参数完成事件和 response.done 汇总可能包含同一次调用。
         call_id = data["call_id"]
         if call_id in self._seen_calls:
             return
         self._seen_calls.add(call_id)
         task_id = data.get("task_id")
         if task_id:
+            # 异步查询改参后沿用 task_id，但会分配新的 call_id。
             revision = data["revision"]
             previous = self._queries.get(task_id)
             if previous:
@@ -245,6 +255,7 @@ class MossClient:
         if action in ("input.transcript.done", "input.transcript.revised"):
             self.on_question(data["text"], data.get("turn"), action.endswith("revised"))
         elif action == "output.transcript.done":
+            # 完整文字可能先于播放结束到达。若随后被打断，只展示服务端确认的已听部分。
             self._answers[run_id] = data["text"]
         elif action == "response.ended":
             text = self._answers.pop(run_id, None)
@@ -273,6 +284,7 @@ class MossClient:
         elif action == "response.function_call.cancel_requested":
             self._cancel_call(data["call_id"])
         elif action == "conversation.item.created":
+            # 服务端确认工具结果已写入会话后，才能请求模型续答。
             item = data["item"]
             call_id = item.get("call_id")
             if item["type"] == "function_call_output" and call_id in self._awaiting_ack:

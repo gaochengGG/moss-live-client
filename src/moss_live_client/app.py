@@ -13,6 +13,8 @@ from .video.camera import Video
 
 
 class App:
+    """协调设备和会话。音视频数据通过回调直接在设备和 MossClient 之间传递。"""
+
     def __init__(self, config: Config):
         self.client = MossClient(
             config.moss, config.video if config.video.enabled else None, TOOLS.values()
@@ -50,6 +52,7 @@ class App:
         logger.bind(role="助手").info("{}{}", text, " [已打断]" if interrupted else "")
 
     def _standby(self, paused):
+        # 配置会话时就可能收到待机通知，此时视频还没启动。麦克风始终保持采集。
         self._paused = paused
         if self.video and self.client.video_stream:
             if paused:
@@ -59,6 +62,7 @@ class App:
         logger.info("进入语音待机" if paused else "语音唤醒")
 
     def _start_tool(self, call_id, name, arguments):
+        # 接收循环只负责启动任务，工具执行期间仍能收到插话、改参和取消事件。
         self._calls[call_id] = asyncio.create_task(self._execute(call_id, name, arguments))
 
     def _cancel_tool(self, call_id):
@@ -126,6 +130,7 @@ class App:
         await self.client.run()
 
     async def _call(self):
+        """管理一次连接。网络断开时清理本次通话的数据，保留正常工作的设备。"""
         session = asyncio.create_task(self._session())
         try:
             while not session.done():
@@ -134,6 +139,7 @@ class App:
                     logger.warning("音频设备已断开，等待恢复")
                     self._stop_audio()
                     return
+            # wait 只等待任务结束，在这里取出异常，交给 run 判断是否重连。
             session.result()
         except asyncio.CancelledError:
             self._stop_audio()

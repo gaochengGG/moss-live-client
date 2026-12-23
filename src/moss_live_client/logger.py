@@ -6,6 +6,7 @@ from loguru import logger
 
 def configure_logging(api_key: str = ""):
     def redact(record):
+        # 异常文本也可能包含密钥，先合并堆栈再统一脱敏。
         if record["exception"]:
             record["message"] += "\n" + "".join(traceback.format_exception(*record["exception"]))
             record["exception"] = None

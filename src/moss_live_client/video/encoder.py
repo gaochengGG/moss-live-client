@@ -13,6 +13,7 @@ class VideoEncoder:
         stream = self.stream
         scale = min(1, stream["max_long_side"] / max(width, height))
         codec = av.CodecContext.create("libvpx", "w")
+        # 按协商的长边上限等比缩小，宽高取偶数以适配 YUV 4:2:0 色度采样。
         codec.width = max(2, int(width * scale) // 2 * 2)
         codec.height = max(2, int(height * scale) // 2 * 2)
         codec.pix_fmt = "yuv420p"

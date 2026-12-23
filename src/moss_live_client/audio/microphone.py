@@ -16,6 +16,7 @@ class Microphone:
 
         def capture(data, frames, timing, status):
             self._last_callback = time.monotonic()
+            # PortAudio 会复用缓冲区，先在采集线程复制音频，再交给事件循环。
             loop.call_soon_threadsafe(self.on_audio, bytes(data))
 
         self.stream = sd.RawInputStream(

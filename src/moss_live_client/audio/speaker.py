@@ -15,8 +15,9 @@ class Speaker:
         self.stream = None
         self._lock = Lock()
         self._queue = deque()
+        # 服务端分块和声卡缓冲区大小不同，记录队首片段已写入的字节数。
         self._offset = 0
-        # 声卡已接收、尚未实际播完的片段及预计播放时间。
+        # 片段开始写入声卡后，按声卡时钟记录预计的播放起止时间。
         self._scheduled = deque()
 
     def start(self):
@@ -51,6 +52,7 @@ class Speaker:
         self._last_callback = time.monotonic()
         output[:] = bytes(len(output))
         with self._lock:
+            # 写入缓冲区后声音还未必播出，等声卡时钟走到片段末尾才确认。
             if self._scheduled and self._scheduled[0][2] <= timing.currentTime:
                 self._loop.call_soon_threadsafe(self._confirm, timing.currentTime)
 
@@ -77,9 +79,11 @@ class Speaker:
                 self.on_completed(chunk.response_id, chunk.chunk_id)
 
     def interrupt(self, response_id: str):
+        """只清理指定回答的本地队列，已交给声卡的音频由系统处理。"""
         with self._lock:
             now = self.stream.time
             played_ms = 0
+            # 先补报已完整播完的片段。停止回执只计入首个未播完片段的已播时长。
             for chunk, start, end in self._scheduled:
                 if chunk.response_id != response_id:
                     continue

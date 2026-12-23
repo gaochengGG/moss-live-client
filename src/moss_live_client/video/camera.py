@@ -63,7 +63,9 @@ class Video:
             encoder = self._encoder
             try:
                 frame = await asyncio.to_thread(self._read)
+                # 取帧后立即记录音频采样位置，避免把编码耗时算进画面时间戳。
                 timestamp = self.samples()
+                # 采集或编码期间可能已暂停或重连，旧编码器的画面不能送入新视频流。
                 if encoder is not self._encoder:
                     continue
                 payload, keyframe = await asyncio.to_thread(encoder.encode, frame)

@@ -14,7 +14,9 @@ moss-live-client/
 │   ├── app.py            App 与跨模块协调
 │   ├── config.py         配置数据类、读取与校验
 │   ├── logger.py         统一配置 Loguru
-│   ├── tools.py          Tool 定义与按名称查找
+│   ├── tools/            自定义工具所在目录
+│   │   ├── __init__.py   按名称注册工具
+│   │   └── tools.py      Tool 定义与本地执行
 │   ├── audio/
 │   │   ├── microphone.py 麦克风采集
 │   │   ├── speaker.py    播放队列、打断与进度反馈
