@@ -47,8 +47,16 @@ def load_config() -> Config:
         raise ValueError(f"无法读取 {path}，请从 config.json 复制并填写配置") from exc
     if not isinstance(raw, dict) or raw.keys() - {"moss", "audio", "video"}:
         raise ValueError("顶层只允许 moss、audio 和 video 三组配置")
+
+    # prompts 只用于配置文件分组，会话仍分别发送 persona 和 instructions。
+    moss_data = raw.get("moss", {})
+    if not isinstance(moss_data, dict):
+        raise ValueError("moss 应为对象")
+    prompts = moss_data.pop("prompts", {})
+    if not isinstance(prompts, dict) or prompts.keys() - {"persona", "instructions"}:
+        raise ValueError("moss.prompts 应为只包含 persona 和 instructions 的对象")
     try:
-        moss = MossConfig(**raw.get("moss", {}))
+        moss = MossConfig(**moss_data, **prompts)
         audio = AudioConfig(**raw.get("audio", {}))
         video = VideoConfig(**raw.get("video", {}))
     except TypeError as exc:
@@ -59,12 +67,14 @@ def load_config() -> Config:
     moss.api_key = moss.api_key.strip()
     if not isinstance(moss.model, str) or not moss.model.strip():
         raise ValueError("moss.model 必须是非空字符串")
-    for key in ("voice_name", "instructions", "reply_language"):
+    for key in ("voice_name", "reply_language"):
         value = getattr(moss, key)
         if value is not None and not isinstance(value, str):
             raise ValueError(f"moss.{key} 应为字符串")
     if moss.persona is not None and not isinstance(moss.persona, dict):
-        raise ValueError("moss.persona 应为对象")
+        raise ValueError("moss.prompts.persona 应为对象")
+    if moss.instructions is not None and not isinstance(moss.instructions, str):
+        raise ValueError("moss.prompts.instructions 应为字符串")
     if moss.scenario is not None and not isinstance(moss.scenario, (str, dict)):
         raise ValueError("moss.scenario 应为字符串或对象")
     for key, low, high in (("speed", 0.5, 1.5), ("volume_db", -20, 16)):

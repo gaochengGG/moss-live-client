@@ -6,8 +6,13 @@
     "speed": null,
     "volume_db": null,
     "reply_language": null,
-    "persona": null,
-    "instructions": null,
+    "prompts": {
+      "persona": {
+        "name": "小麦",
+        "prompt": "你是一名耐心的科学讲解员。"
+      },
+      "instructions": "先用一句话回答问题。\n需要解释时，举一个日常生活中的例子。"
+    },
     "scenario": null,
     "idle_timeout_s": 30
   },

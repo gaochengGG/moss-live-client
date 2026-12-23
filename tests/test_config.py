@@ -7,6 +7,7 @@ from pathlib import Path
 
 from moss_live_client.config import load_config
 from moss_live_client.logger import configure_logging, logger
+from moss_live_client.moss.protocol import session_options
 
 
 class ConfigTests(unittest.TestCase):
@@ -25,11 +26,34 @@ class ConfigTests(unittest.TestCase):
                 {"video": {"fps": 31}},
                 {"audio": {"speaker": False}},
                 {"moss": {"speed": 2}},
+                {"moss": {"prompts": "default"}},
+                {"moss": {"prompts": {"persona": "小麦"}}},
+                {"moss": {"prompts": {"instructions": {}}}},
+                {"moss": {"prompts": {"model": "other"}}},
             ):
                 bad.setdefault("moss", {})["api_key"] = "secret"
                 path.write_text(json.dumps(bad))
                 with self.assertRaises(ValueError):
                     load_config()
+
+    def test_prompts_in_session(self):
+        persona = {"name": "小麦", "prompt": "你是一名科学讲解员。"}
+        instructions = "先回答问题。\n再举例说明。"
+        with tempfile.TemporaryDirectory() as folder, chdir(folder):
+            for prompts in (
+                {"persona": persona, "instructions": instructions},
+                {"persona": None, "instructions": instructions},
+                {"persona": persona},
+            ):
+                data = {"moss": {"api_key": "secret", "prompts": prompts}}
+                Path("config.local.json").write_text(json.dumps(data))
+                options = session_options(load_config().moss)
+                self.assertNotIn("prompts", options)
+                for key in ("persona", "instructions"):
+                    if prompts.get(key) is None:
+                        self.assertNotIn(key, options)
+                    else:
+                        self.assertEqual(options[key], prompts[key])
 
     def test_logging(self):
         terminal = StringIO()

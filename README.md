@@ -26,9 +26,29 @@ uv run --locked python -m moss_live_client
 - `audio.microphone` 和 `audio.speaker` 默认为系统默认设备。可使用 `uv run python -m sounddevice` 查看设备编号和名称，指定后不可用时会等待恢复。
 - 将 `video.enabled` 设为 `true` 可上传摄像头画面。`camera` 默认为 0，也可指定其他编号或设备路径。宽高和帧率受设备与服务端协商结果限制。
 - `moss.idle_timeout_s` 默认 30 秒，可设为 5～60 秒或 0。0 关闭空闲自动待机。待机时暂停上传画面，重新开口后恢复。
-- 可选字段包括音色 ID `voice_name`、语速 `speed`、增益 `volume_db`、语言 `reply_language`、人设 `persona`、提示词 `instructions` 和接话场景 `scenario`。格式见 [MOSS-Live API](https://platform.moss.cn/docs/reference/moss-live/)。
+- 音色 ID `voice_name`、语速 `speed`、增益 `volume_db`、语言 `reply_language` 和接话场景 `scenario` 的格式见 [MOSS-Live API](https://platform.moss.cn/docs/reference/moss-live/)。
 
 日志写入 `logs/`，按天轮转、保留 7 天。日志包含对话、工具参数和返回内容，请妥善保管。密钥、运行配置和日志均不提交到仓库。
+
+### 提示词与人设
+
+在 `config.local.json` 的 `moss.prompts` 中设置助手人设和回答要求。多行内容用 `\n` 分隔。下面只展示相关配置。
+
+```json
+{
+  "moss": {
+    "prompts": {
+      "persona": {
+        "name": "小麦",
+        "prompt": "你是一名耐心的科学讲解员。"
+      },
+      "instructions": "先用一句话回答问题。\n需要解释时，举一个日常生活中的例子。"
+    }
+  }
+}
+```
+
+复制示例后会使用“小麦”人设和上面的回答要求。可单独修改 `persona` 或 `instructions`，将任一字段设为 `null` 或省略该字段即可沿用服务端默认行为。
 
 ## 接入工具
 
