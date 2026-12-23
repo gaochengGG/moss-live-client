@@ -1,1 +1,6 @@
 apikey.txt
+config.local.json
+logs/
+.venv/
+__pycache__/
+*.egg-info/
