@@ -12,7 +12,13 @@ from moss_live_client.moss.client import MossClient
 from moss_live_client.video.camera import Video
 from moss_live_client.video.encoder import VideoEncoder
 
-STREAM = dict(codec="vp8", max_long_side=320, fps=10, bitrate_kbps=400, keyframe_interval_ms=5000)
+STREAM = {
+    "codec": "vp8",
+    "max_long_side": 320,
+    "fps": 10,
+    "bitrate_kbps": 400,
+    "keyframe_interval_ms": 5000,
+}
 
 
 class VideoTests(unittest.TestCase):
@@ -22,7 +28,7 @@ class VideoTests(unittest.TestCase):
         payload, key = encoder.encode(image)
         self.assertTrue(key)
         decoder = av.CodecContext.create("vp8", "r")
-        decoded, = decoder.decode(av.Packet(payload))
+        (decoded,) = decoder.decode(av.Packet(payload))
         self.assertEqual((decoded.width, decoded.height), (320, 240))
         encoder.close()
         self.assertTrue(encoder.encode(image)[1])

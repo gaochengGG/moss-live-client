@@ -73,14 +73,14 @@ class Video:
                     ready = True
                     waiting = False
                     self.on_frame(payload, timestamp, keyframe)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - 摄像头或编码器失败时继续语音通话
                 ready = False
                 self._release()
                 encoder.close()
                 self.on_unavailable()
                 if not waiting:
                     logger.warning("视频暂不可用，继续语音通话，{}", exc)
-                    logger.bind(file_only=True).exception("摄像头或编码异常")
+                    logger.exception("摄像头或编码异常", file_only=True)
                     waiting = True
                 await asyncio.sleep(2)
                 continue

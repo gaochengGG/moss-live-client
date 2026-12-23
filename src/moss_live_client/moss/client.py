@@ -13,8 +13,10 @@ ENDPOINT = "wss://api.mosi.cn/v1/realtime"
 
 
 class MossClient:
-    def __init__(self, config: MossConfig, video=None):
+    def __init__(self, config: MossConfig, video=None, tools=()):
         self.config = config
+        self.tools = tools
+        self.on_tool = self.on_cancel = None
         self.video = video
         self.session_id = None
         self.ws = None
@@ -33,6 +35,9 @@ class MossClient:
         self._pending = {}
         self._done = set()
         self._answers = {}
+        self._seen_calls = set()
+        self._queries = {}
+        self._awaiting_ack = set()
         self.closing = False
         self.closed = False
 
@@ -56,17 +61,16 @@ class MossClient:
         self.session_id = data["session_id"]
         config = self.config
         if config.voice_name:
-            voice = await self._request("change_voice", "voice_changed", voice_name=config.voice_name)
+            voice = await self._request(
+                "change_voice", "voice_changed", voice_name=config.voice_name
+            )
             if voice.get("name") != config.voice_name:
                 raise ValueError("音色回执与配置不一致")
-        await self._request("session.update", "session.updated", session=protocol.session_options(config))
-        options = protocol.media_options()
+        session = protocol.session_options(config, self.tools)
+        await self._request("session.update", "session.updated", session=session)
+        options = protocol.media_options(self.video)
         if self.video:
             await self.ws.send('{"action":"media.mode","binary_protocol":"tagged-v1"}')
-            options["video"] = {"stream": {
-                "codecs": ["vp8"], "fps": self.video.fps,
-                "max_long_side": min(1920, max(128, self.video.width, self.video.height)),
-            }}
         negotiated = await self._request("media.configure", "media.configured", **options)
         protocol.check_media(negotiated)
         if self.video:
@@ -75,7 +79,9 @@ class MossClient:
                 self.video_stream = stream
             else:
                 logger.warning("服务端未协商到 VP8，继续语音通话")
-        output = {k: getattr(config, k) for k in ("speed", "volume_db") if getattr(config, k) is not None}
+        output = {
+            k: getattr(config, k) for k in ("speed", "volume_db") if getattr(config, k) is not None
+        }
         if output:
             await self._request("media.output.configure", "media.output.configured", **output)
         logger.info("MOSS 会话已就绪")
@@ -161,8 +167,12 @@ class MossClient:
         if not pending or chunk_id not in pending:
             return
         pending.remove(chunk_id)
-        self._send_event("playback.chunk.completed", run_id=run_id,
-                         turn_id=self._turns[run_id], chunk_id=chunk_id)
+        self._send_event(
+            "playback.chunk.completed",
+            run_id=run_id,
+            turn_id=self._turns[run_id],
+            chunk_id=chunk_id,
+        )
         self._finish_playback(run_id)
 
     def _finish_playback(self, run_id):
@@ -173,12 +183,63 @@ class MossClient:
 
     def playback_stopped(self, run_id, played_ms):
         self._pending.pop(run_id, None)
-        self._send_event("playback.stopped", run_id=run_id, turn_id=self._turns.pop(run_id),
-                         played_audio_ms=played_ms)
+        self._send_event(
+            "playback.stopped",
+            run_id=run_id,
+            turn_id=self._turns.pop(run_id),
+            played_audio_ms=played_ms,
+        )
+
+    def _tool_call(self, data):
+        call_id = data["call_id"]
+        if call_id in self._seen_calls:
+            return
+        self._seen_calls.add(call_id)
+        task_id = data.get("task_id")
+        if task_id:
+            revision = data["revision"]
+            previous = self._queries.get(task_id)
+            if previous:
+                if revision <= previous[0]:
+                    return
+                self._cancel_call(previous[1])
+            self._queries[task_id] = (revision, call_id)
+
+        try:
+            arguments = json.loads(data["arguments"])
+            if not isinstance(arguments, dict):
+                raise TypeError("参数应为对象")
+        except (ValueError, TypeError, KeyError):
+            logger.warning("工具 {} 参数无效，{}", data["name"], data.get("arguments"))
+            self.tool_result(call_id, "工具调用失败，参数应为 JSON 对象")
+            return
+        self.on_tool(call_id, data["name"], arguments)
+
+    def _cancel_call(self, call_id):
+        self._seen_calls.add(call_id)
+        self._awaiting_ack.discard(call_id)
+        self.on_cancel(call_id)
+
+    def tool_result(self, call_id, output):
+        self._awaiting_ack.add(call_id)
+        self._send_event(
+            "conversation.item.create",
+            item={
+                "type": "function_call_output",
+                "call_id": call_id,
+                "output": output,
+            },
+        )
 
     def _event(self, action, data):
-        if action in ("response.audio.started", "response.audio.done", "response.audio.stop",
-                      "response.ended", "session.paused", "session.resumed"):
+        if action in (
+            "response.audio.started",
+            "response.audio.done",
+            "response.audio.stop",
+            "response.ended",
+            "session.paused",
+            "session.resumed",
+        ):
             logger.bind(file_only=True).debug("收到 {} {}", action, data)
         run_id = data.get("run_id")
         if action in ("input.transcript.done", "input.transcript.revised"):
@@ -203,6 +264,20 @@ class MossClient:
             self._turns[run_id] = data["turn_id"]
             self._done.discard(run_id)
             self.on_interrupt(run_id)
+        elif action == "response.function_call_arguments.done":
+            self._tool_call(data)
+        elif action == "response.done":
+            for item in data["response"]["output"]:
+                if item["type"] == "function_call":
+                    self._tool_call(item)
+        elif action == "response.function_call.cancel_requested":
+            self._cancel_call(data["call_id"])
+        elif action == "conversation.item.created":
+            item = data["item"]
+            call_id = item.get("call_id")
+            if item["type"] == "function_call_output" and call_id in self._awaiting_ack:
+                self._awaiting_ack.remove(call_id)
+                self._send_event("response.create", response={"call_ids": [call_id]})
         else:
             self._session_event(action, data)
 
@@ -228,16 +303,31 @@ class MossClient:
             error = {"message": error}
         code = error.get("code", "")
         detail = f"{code} {error.get('message', '')}".strip()
-        if request == "attach_session" and self.session_id and code in {
-            "session_not_found", "session_expired", "invalid_session_id", "unknown_session",
-        }:
+        missing_session = code in {
+            "session_not_found",
+            "session_expired",
+            "invalid_session_id",
+            "unknown_session",
+        }
+        if request == "attach_session" and self.session_id and missing_session:
             self.session_id = None
             raise ConnectionError(f"原会话无法恢复，将新建会话，{detail}")
-        if code in {"server_error", "internal_error", "service_unavailable",
-                    "rate_limit_error", "rate_limit_exceeded", "concurrency_limit_exceeded"}:
+        if code in {
+            "server_error",
+            "internal_error",
+            "service_unavailable",
+            "rate_limit_error",
+            "rate_limit_exceeded",
+            "concurrency_limit_exceeded",
+        }:
             raise ConnectionError(detail)
-        if request or code in {"authentication_error", "permission_error", "billing_error",
-                               "insufficient_credits", "invalid_session_option"}:
+        if request or code in {
+            "authentication_error",
+            "permission_error",
+            "billing_error",
+            "insufficient_credits",
+            "invalid_session_option",
+        }:
             raise ValueError(f"MOSS 请求失败，{detail}")
         logger.warning("MOSS 返回错误，{}", detail)
 

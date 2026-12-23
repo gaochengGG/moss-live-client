@@ -24,8 +24,12 @@ class Speaker:
 
         self._loop = asyncio.get_running_loop()
         self.stream = sd.RawOutputStream(
-            device=self.device, samplerate=self.rate, channels=1, dtype="int16",
-            blocksize=self.rate // 100, callback=self._render,
+            device=self.device,
+            samplerate=self.rate,
+            channels=1,
+            dtype="int16",
+            blocksize=self.rate // 100,
+            callback=self._render,
         )
         self._last_callback = time.monotonic()
         self.stream.start()
@@ -55,9 +59,11 @@ class Speaker:
                 chunk = self._queue[0]
                 if self._offset == 0:
                     start = timing.outputBufferDacTime + pos / (2 * self.rate)
-                    self._scheduled.append((chunk, start, start + len(chunk.audio) / (2 * self.rate)))
+                    self._scheduled.append(
+                        (chunk, start, start + len(chunk.audio) / (2 * self.rate))
+                    )
                 count = min(len(output) - pos, len(chunk.audio) - self._offset)
-                output[pos:pos + count] = chunk.audio[self._offset:self._offset + count]
+                output[pos : pos + count] = chunk.audio[self._offset : self._offset + count]
                 pos += count
                 self._offset += count
                 if self._offset == len(chunk.audio):

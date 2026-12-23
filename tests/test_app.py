@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from moss_live_client.app import App
-from moss_live_client.config import Config, AudioConfig, MossConfig, VideoConfig
+from moss_live_client.config import AudioConfig, Config, MossConfig, VideoConfig
 
 
 class AppTests(unittest.IsolatedAsyncioTestCase):
@@ -14,7 +14,10 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_audio_start_failure_retries_before_connection(self):
         self.app.mic.start.side_effect = [ValueError("device"), None]
-        with patch.dict("sys.modules", sounddevice=Mock(PortAudioError=RuntimeError)), patch("asyncio.sleep"):
+        with (
+            patch.dict("sys.modules", sounddevice=Mock(PortAudioError=RuntimeError)),
+            patch("asyncio.sleep"),
+        ):
             await self.app._start_audio()
         self.assertEqual(self.app.mic.start.call_count, 2)
         self.app.speaker.start.assert_called_once()

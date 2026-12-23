@@ -19,8 +19,12 @@ class Microphone:
             loop.call_soon_threadsafe(self.on_audio, bytes(data))
 
         self.stream = sd.RawInputStream(
-            device=self.device, samplerate=self.rate, channels=1, dtype="int16",
-            blocksize=self.rate // 50, callback=capture,
+            device=self.device,
+            samplerate=self.rate,
+            channels=1,
+            dtype="int16",
+            blocksize=self.rate // 50,
+            callback=capture,
         )
         self._last_callback = time.monotonic()
         self.stream.start()

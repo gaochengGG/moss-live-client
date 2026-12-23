@@ -31,8 +31,9 @@ class AudioTests(unittest.TestCase):
             if not done_first:
                 self.client._event("response.audio.done", self.ids)
             events = self.messages()
-            self.assertEqual([m["action"] for m in events],
-                             ["playback.chunk.completed", "playback.completed"])
+            self.assertEqual(
+                [m["action"] for m in events], ["playback.chunk.completed", "playback.completed"]
+            )
             self.assertEqual(events[0]["chunk_id"], "c")
 
     def test_interrupt(self):

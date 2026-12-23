@@ -60,7 +60,8 @@ def load_config() -> Config:
     if not isinstance(moss.model, str) or not moss.model.strip():
         raise ValueError("moss.model 必须是非空字符串")
     for key in ("voice_name", "instructions", "reply_language"):
-        if not isinstance(getattr(moss, key), (str, type(None))):
+        value = getattr(moss, key)
+        if value is not None and not isinstance(value, str):
             raise ValueError(f"moss.{key} 应为字符串")
     if moss.persona is not None and not isinstance(moss.persona, dict):
         raise ValueError("moss.persona 应为对象")

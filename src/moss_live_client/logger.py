@@ -26,10 +26,17 @@ def configure_logging(api_key: str = ""):
 
     logger.remove()
     logger.configure(patcher=redact)
-    logger.add(sys.stderr, format=terminal_format, diagnose=False,
-               filter=lambda r: not r["extra"].get("file_only"))
+    logger.add(
+        sys.stderr,
+        format=terminal_format,
+        diagnose=False,
+        filter=lambda r: not r["extra"].get("file_only"),
+    )
     logger.add(
         "logs/{time:YYYY-MM-DD}.log",
         format=file_format,
-        rotation="00:00", retention="7 days", enqueue=True, diagnose=False,
+        rotation="00:00",
+        retention="7 days",
+        enqueue=True,
+        diagnose=False,
     )

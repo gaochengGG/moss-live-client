@@ -1,0 +1,45 @@
+# MOSS-Live 终端客户端
+
+通过麦克风与 MOSS-Live 连续对话。终端显示最终问答、打断、工具调用和连接状态。视频默认关闭。
+
+## 运行
+
+使用 Python 3.12 和 uv。Linux 需要 PortAudio，Ubuntu 可安装 `libportaudio2`。在项目根目录执行以下命令。
+
+```bash
+uv sync --locked --python 3.12
+cp -n config.json config.local.json
+```
+
+在 `config.local.json` 中填写 `moss.api_key` 后启动。
+
+```bash
+uv run --locked python -m moss_live_client
+```
+
+开口唤醒，按 `Ctrl+C` 挂断。没有软件回声消除，建议使用耳机。麦克风在待机时仍持续上传音频。通话和待机会产生用量，挂断时如收到用量回执会显示在终端。
+
+## 配置
+
+只读取当前目录的 `config.local.json`，修改后重启生效。示例见 [config.json](config.json)。
+
+- `audio.microphone` 和 `audio.speaker` 默认为系统默认设备。可使用 `uv run python -m sounddevice` 查看设备编号和名称，指定后不可用时会等待恢复。
+- 将 `video.enabled` 设为 `true` 可上传摄像头画面。`camera` 默认为 0，也可指定其他编号或设备路径。宽高和帧率受设备与服务端协商结果限制。
+- `moss.idle_timeout_s` 默认 30 秒，可设为 5～60 秒或 0。0 关闭空闲自动待机。待机时暂停上传画面，重新开口后恢复。
+- 可选字段包括音色 ID `voice_name`、语速 `speed`、增益 `volume_db`、语言 `reply_language`、人设 `persona`、提示词 `instructions` 和接话场景 `scenario`。格式见 [MOSS-Live API](https://platform.moss.cn/docs/reference/moss-live/)。
+
+日志写入 `logs/`，按天轮转、保留 7 天。日志包含对话、工具参数和返回内容，请妥善保管。密钥、运行配置和日志均不提交到仓库。
+
+## 接入工具
+
+[tools.py](src/moss_live_client/tools.py) 中的 `TOOLS` 默认为空。以工具名为键注册 `Tool`，参数定义使用 JSON Schema。工具函数以关键字参数接收输入，自行校验业务参数，返回字符串或可序列化为 JSON 的结果。
+
+支持 `sync` 和只读的 `async_query`。两种模式均可使用普通函数或协程函数。普通函数在线程中执行，取消请求无法强制停止正在运行的线程，客户端会丢弃失效结果。
+
+## 测试与设计
+
+```bash
+uv run --locked python -m unittest discover -s tests
+```
+
+测试使用模拟会话和合成媒体，无需密钥或真实设备。设计见[需求](docs/requirements.md)、[架构](docs/architecture.md)、[类设计](docs/class-design.md)、[实现参考](docs/implementation-references.md)和[开发计划](docs/implementation.md)。

@@ -16,8 +16,9 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.client = MossClient(MossConfig("secret", voice_name="test", speed=1.2))
         self.usage = []
         self.client.on_usage = self.usage.append
-        self.connect = self.enterContext(patch("moss_live_client.moss.client.connect",
-                                                new=AsyncMock(return_value=self.ws)))
+        self.connect = self.enterContext(
+            patch("moss_live_client.moss.client.connect", new=AsyncMock(return_value=self.ws))
+        )
 
     async def test_handshake(self):
         self.ws.recv.side_effect = [
@@ -31,17 +32,25 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         await self.client.connect()
         await self.client.disconnect()
         requests = [json.loads(c.args[0]) for c in self.ws.send.call_args_list]
-        self.assertEqual([r["action"] for r in requests], [
-            "attach_session", "change_voice", "session.update", "media.configure",
-            "media.output.configure", "session.close",
-        ])
+        self.assertEqual(
+            [r["action"] for r in requests],
+            [
+                "attach_session",
+                "change_voice",
+                "session.update",
+                "media.configure",
+                "media.output.configure",
+                "session.close",
+            ],
+        )
         self.assertNotIn("secret", str(requests))
         self.assertNotIn("secret", self.connect.call_args.args[0])
         self.assertEqual(self.usage, [{"total_duration_ms": 50}])
 
     async def test_bad_voice(self):
         self.ws.recv.side_effect = [
-            event("session_attached", session_id="abc"), event("voice_changed", name="wrong"),
+            event("session_attached", session_id="abc"),
+            event("voice_changed", name="wrong"),
             event("session.closed"),
         ]
         with self.assertRaises(ValueError):
@@ -62,11 +71,14 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         self.client.send_audio(bytes(640))
         for run in ("first", "second"):
-            ids = dict(run_id=run, turn_id=run)
-            for message in (event("response.audio.context", **ids, chunk_id="c"),
-                            bytes(960), event("response.audio.done", **ids),
-                            event("output.transcript.done", **ids, text=run),
-                            event("response.ended", **ids, status="completed")):
+            ids = {"run_id": run, "turn_id": run}
+            for message in (
+                event("response.audio.context", **ids, chunk_id="c"),
+                bytes(960),
+                event("response.audio.done", **ids),
+                event("output.transcript.done", **ids, text=run),
+                event("response.ended", **ids, status="completed"),
+            ):
                 messages.put_nowait(message)
         await asyncio.sleep(0)
         messages.put_nowait(event("session.closed"))
@@ -74,8 +86,10 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answers, [("first", False), ("second", False)])
         sent = [c.args[0] for c in self.ws.send.call_args_list]
         self.assertEqual(sent[1], bytes(640))
-        self.assertEqual([json.loads(s)["action"] for s in sent[2:]],
-                         ["playback.chunk.completed", "playback.completed"] * 2)
+        self.assertEqual(
+            [json.loads(s)["action"] for s in sent[2:]],
+            ["playback.chunk.completed", "playback.completed"] * 2,
+        )
 
     async def test_interrupted_text_and_standby(self):
         answers = []
@@ -93,9 +107,12 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.client.session_id = "old"
         self.client._pending["r"] = {"c"}
         self.ws.recv.side_effect = [
-            event("error", error={"code": "service_unavailable"}), event("session.closed"),
-            event("error", error={"code": "session_expired"}), event("session.closed"),
-            event("error", error={"code": "insufficient_credits"}), event("session.closed"),
+            event("error", error={"code": "service_unavailable"}),
+            event("session.closed"),
+            event("error", error={"code": "session_expired"}),
+            event("session.closed"),
+            event("error", error={"code": "insufficient_credits"}),
+            event("session.closed"),
         ]
         for error in (ConnectionError, ConnectionError, ValueError):
             with self.assertRaises(error):
@@ -104,3 +121,13 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.client._pending)
         attach = [json.loads(c.args[0]) for c in self.ws.send.call_args_list[::2]]
         self.assertEqual([r["session_id"] for r in attach], ["old", "old", None])
+
+    async def test_server_close_keeps_session_for_reconnect(self):
+        self.client.session_id = "resume"
+        self.client.ws = self.ws
+        self.client._event("session.closing", {"reconnect": True, "reason": "time limit"})
+        self.ws.recv.return_value = event("session.closed", usage={"total_duration_ms": 3600000})
+        await self.client.disconnect()
+        self.ws.send.assert_not_awaited()
+        self.assertEqual(self.client.session_id, "resume")
+        self.assertEqual(self.usage, [{"total_duration_ms": 3600000}])

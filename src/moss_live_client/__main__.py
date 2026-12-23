@@ -17,9 +17,9 @@ def main():
         asyncio.run(App(config).run())
     except KeyboardInterrupt:
         logger.info("通话已结束")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - 入口统一记录异常并返回非零退出码
         logger.error("运行失败，{}", exc)
-        logger.bind(file_only=True).exception("运行异常")
+        logger.exception("运行异常", file_only=True)
         return 1
     return 0
 

@@ -34,7 +34,7 @@ class VideoEncoder:
         frame = frame.reformat(width=codec.width, height=codec.height, format=codec.pix_fmt)
         frame.pts = self._index
         self._index += 1
-        packet, = codec.encode(frame)
+        (packet,) = codec.encode(frame)
         return bytes(packet), packet.is_keyframe
 
     def close(self):

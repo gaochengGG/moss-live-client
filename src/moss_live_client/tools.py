@@ -1,3 +1,5 @@
+import asyncio
+import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
@@ -13,3 +15,9 @@ class Tool:
 
 
 TOOLS: dict[str, Tool] = {}
+
+
+async def execute(tool: Tool, arguments: dict):
+    if inspect.iscoroutinefunction(tool.handler):
+        return await tool.handler(**arguments)
+    return await asyncio.to_thread(tool.handler, **arguments)

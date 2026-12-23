@@ -20,8 +20,12 @@ class ConfigTests(unittest.TestCase):
             self.assertNotIn("secret", repr(config))
             self.assertEqual(config.moss.idle_timeout_s, 30)
             self.assertFalse(config.video.enabled)
-            for bad in ({"moss": {"idle_timeout_s": 4}}, {"video": {"fps": 31}},
-                        {"audio": {"speaker": False}}, {"moss": {"speed": 2}}):
+            for bad in (
+                {"moss": {"idle_timeout_s": 4}},
+                {"video": {"fps": 31}},
+                {"audio": {"speaker": False}},
+                {"moss": {"speed": 2}},
+            ):
                 bad.setdefault("moss", {})["api_key"] = "secret"
                 path.write_text(json.dumps(bad))
                 with self.assertRaises(ValueError):
@@ -37,11 +41,12 @@ class ConfigTests(unittest.TestCase):
                 try:
                     raise RuntimeError("secret")
                 except RuntimeError:
-                    logger.bind(file_only=True).exception("错误")
+                    logger.exception("错误", file_only=True)
                 logger.remove()
             contents = next(Path("logs").glob("*.log")).read_text()
             self.assertEqual(contents.count("仅文件"), 2)
             self.assertNotIn("仅文件", terminal.getvalue())
             self.assertEqual(terminal.getvalue().count("普通"), 2)
             self.assertIn("RuntimeError", contents)
+            self.assertNotIn("RuntimeError", terminal.getvalue())
             self.assertNotIn("secret", contents + terminal.getvalue())

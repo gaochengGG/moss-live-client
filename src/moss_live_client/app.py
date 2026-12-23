@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 from websockets.exceptions import ConnectionClosed
 
@@ -7,20 +8,31 @@ from .audio.speaker import Speaker
 from .config import Config
 from .logger import logger
 from .moss.client import MossClient
+from .tools import TOOLS, execute
 from .video.camera import Video
 
 
 class App:
     def __init__(self, config: Config):
-        self.client = MossClient(config.moss, config.video if config.video.enabled else None)
+        self.client = MossClient(
+            config.moss, config.video if config.video.enabled else None, TOOLS.values()
+        )
+        self._calls = {}
+        self.client.on_tool = self._start_tool
+        self.client.on_cancel = self._cancel_tool
         self.video = None
         self._paused = False
         if config.video.enabled:
-            self.video = Video(config.video, self.client.audio_samples, self.client.send_video,
-                               self.client.close_video)
+            self.video = Video(
+                config.video,
+                self.client.audio_samples,
+                self.client.send_video,
+                self.client.close_video,
+            )
         self.mic = Microphone(config.audio.microphone, 16000, self.client.send_audio)
-        self.speaker = Speaker(config.audio.speaker, 48000, self.client.chunk_completed,
-                               self.client.playback_stopped)
+        self.speaker = Speaker(
+            config.audio.speaker, 48000, self.client.chunk_completed, self.client.playback_stopped
+        )
         self.client.on_audio = self.speaker.enqueue
         self.client.on_interrupt = self.speaker.interrupt
         self.client.on_usage = lambda usage: logger.info("本次连接用量 {}", usage)
@@ -46,6 +58,35 @@ class App:
                 self.video.resume()
         logger.info("进入语音待机" if paused else "语音唤醒")
 
+    def _start_tool(self, call_id, name, arguments):
+        self._calls[call_id] = asyncio.create_task(self._execute(call_id, name, arguments))
+
+    def _cancel_tool(self, call_id):
+        task = self._calls.pop(call_id, None)
+        if task:
+            task.cancel()
+            logger.info("取消工具调用 {}", call_id)
+
+    async def _execute(self, call_id, name, arguments):
+        tool = TOOLS.get(name)
+        logger.info(
+            "工具 {} [{}] 参数 {}", name, tool.execution_mode if tool else "未知", arguments
+        )
+        try:
+            if not tool:
+                raise ValueError(f"未注册工具 {name}")
+            result = await execute(tool, arguments)
+            output = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
+        except Exception as exc:  # noqa: BLE001 - 自定义工具的异常不能中断通话
+            output = f"工具执行失败，{exc}"
+            logger.exception("工具 {} 异常", name, file_only=True)
+
+        # 同步函数可能仍在工作，旧连接或旧版本的结果不得回传。
+        if self._calls.get(call_id) is asyncio.current_task():
+            del self._calls[call_id]
+            logger.info("工具 {} 返回 {}", name, output)
+            self.client.tool_result(call_id, output)
+
     def _stop_audio(self):
         self.mic.stop()
         self.speaker.stop()
@@ -61,7 +102,8 @@ class App:
                 logger.info("音频设备已就绪")
                 logger.bind(file_only=True).debug(
                     "麦克风 {} 16 kHz，扬声器 {} 48 kHz",
-                    self.mic.stream.device, self.speaker.stream.device,
+                    self.mic.stream.device,
+                    self.speaker.stream.device,
                 )
                 return
             except (sd.PortAudioError, ValueError) as exc:
@@ -97,6 +139,8 @@ class App:
             self._stop_audio()
             raise
         finally:
+            for call_id in list(self._calls):
+                self._cancel_tool(call_id)
             session.cancel()
             await asyncio.gather(session, return_exceptions=True)
             if self.video:
