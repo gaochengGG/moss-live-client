@@ -1,0 +1,36 @@
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+
+from moss_live_client.app import App
+from moss_live_client.config import Config, AudioConfig, MossConfig, VideoConfig
+
+
+class AppTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.app = App(Config(MossConfig(), AudioConfig(), VideoConfig()))
+        self.app.mic = Mock(active=True)
+        self.app.speaker = Mock(active=True)
+        self.app.client = AsyncMock()
+
+    async def test_audio_start_failure_retries_before_connection(self):
+        self.app.mic.start.side_effect = [ValueError("device"), None]
+        with patch.dict("sys.modules", sounddevice=Mock(PortAudioError=RuntimeError)), patch("asyncio.sleep"):
+            await self.app._start_audio()
+        self.assertEqual(self.app.mic.start.call_count, 2)
+        self.app.speaker.start.assert_called_once()
+        self.app.client.connect.assert_not_called()
+
+    async def test_voice_devices_survive_network_loss(self):
+        self.app.client.run.side_effect = ConnectionError
+        with self.assertRaises(ConnectionError):
+            await self.app._call()
+        self.app.client.disconnect.assert_awaited_once()
+        self.app.speaker.clear.assert_called_once()
+        self.app.mic.stop.assert_not_called()
+
+    async def test_audio_failure_closes_session(self):
+        self.app.mic.active = False
+        await self.app._call()
+        self.app.client.disconnect.assert_awaited_once()
+        self.app.mic.stop.assert_called_once()
+        self.app.speaker.stop.assert_called_once()

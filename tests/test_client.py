@@ -76,3 +76,31 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sent[1], bytes(640))
         self.assertEqual([json.loads(s)["action"] for s in sent[2:]],
                          ["playback.chunk.completed", "playback.completed"] * 2)
+
+    async def test_interrupted_text_and_standby(self):
+        answers = []
+        standby = []
+        self.client.on_answer = lambda *args: answers.append(args)
+        self.client.on_standby = standby.append
+        self.client._event("session.paused", {})
+        self.client._event("session.resumed", {})
+        self.client._event("output.transcript.done", {"run_id": "a", "text": "完整回复"})
+        self.client._event("response.interrupted", {"run_id": "a", "text": "完整"})
+        self.assertEqual(answers, [("完整", True)])
+        self.assertEqual(standby, [True, False])
+
+    async def test_resume_and_fallback(self):
+        self.client.session_id = "old"
+        self.client._pending["r"] = {"c"}
+        self.ws.recv.side_effect = [
+            event("error", error={"code": "service_unavailable"}), event("session.closed"),
+            event("error", error={"code": "session_expired"}), event("session.closed"),
+            event("error", error={"code": "insufficient_credits"}), event("session.closed"),
+        ]
+        for error in (ConnectionError, ConnectionError, ValueError):
+            with self.assertRaises(error):
+                await self.client.connect()
+            await self.client.disconnect()
+            self.assertFalse(self.client._pending)
+        attach = [json.loads(c.args[0]) for c in self.ws.send.call_args_list[::2]]
+        self.assertEqual([r["session_id"] for r in attach], ["old", "old", None])

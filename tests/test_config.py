@@ -34,9 +34,14 @@ class ConfigTests(unittest.TestCase):
                 configure_logging("secret")
                 logger.info("普通 secret")
                 logger.bind(file_only=True).debug("仅文件")
+                try:
+                    raise RuntimeError("secret")
+                except RuntimeError:
+                    logger.bind(file_only=True).exception("错误")
                 logger.remove()
             contents = next(Path("logs").glob("*.log")).read_text()
             self.assertEqual(contents.count("仅文件"), 2)
             self.assertNotIn("仅文件", terminal.getvalue())
             self.assertEqual(terminal.getvalue().count("普通"), 2)
+            self.assertIn("RuntimeError", contents)
             self.assertNotIn("secret", contents + terminal.getvalue())

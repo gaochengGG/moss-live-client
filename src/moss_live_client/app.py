@@ -1,5 +1,7 @@
 import asyncio
 
+from websockets.exceptions import ConnectionClosed
+
 from .audio.microphone import Microphone
 from .audio.speaker import Speaker
 from .config import Config
@@ -18,6 +20,7 @@ class App:
         self.client.on_usage = lambda usage: logger.info("本次连接用量 {}", usage)
         self.client.on_question = self._question
         self.client.on_answer = self._answer
+        self.client.on_standby = self._standby
 
     @staticmethod
     def _question(text, turn, revised):
@@ -28,14 +31,74 @@ class App:
     def _answer(text, interrupted):
         logger.bind(role="助手").info("{}{}", text, " [已打断]" if interrupted else "")
 
+    def _standby(self, paused):
+        logger.info("进入语音待机" if paused else "语音唤醒")
+
+    def _stop_audio(self):
+        self.mic.stop()
+        self.speaker.stop()
+
+    async def _start_audio(self):
+        import sounddevice as sd
+
+        waiting = False
+        while True:
+            try:
+                self.mic.start()
+                self.speaker.start()
+                logger.info("音频设备已就绪")
+                logger.bind(file_only=True).debug(
+                    "麦克风 {} 16 kHz，扬声器 {} 48 kHz",
+                    self.mic.stream.device, self.speaker.stream.device,
+                )
+                return
+            except (sd.PortAudioError, ValueError) as exc:
+                self._stop_audio()
+                if not waiting:
+                    logger.warning("等待音频设备就绪，{}", exc)
+                    waiting = True
+                await asyncio.sleep(2)
+                # PortAudio 在初始化时枚举设备，两个流关闭后才能刷新列表。
+                sd._terminate()
+                sd._initialize()
+
+    async def _session(self):
+        await self.client.connect()
+        await self.client.run()
+
+    async def _call(self):
+        session = asyncio.create_task(self._session())
+        try:
+            while not session.done():
+                await asyncio.wait([session], timeout=1)
+                if not self.mic.active or not self.speaker.active:
+                    logger.warning("音频设备已断开，等待恢复")
+                    self._stop_audio()
+                    return
+            session.result()
+        except asyncio.CancelledError:
+            self._stop_audio()
+            raise
+        finally:
+            session.cancel()
+            await asyncio.gather(session, return_exceptions=True)
+            self.speaker.clear()
+            await self.client.disconnect()
+
     async def run(self):
         try:
-            self.mic.start()
-            self.speaker.start()
-            logger.info("音频设备已就绪")
-            await self.client.connect()
-            await self.client.run()
+            while True:
+                if self.mic.stream is None:
+                    await self._start_audio()
+                try:
+                    await self._call()
+                except ConnectionClosed as exc:
+                    if exc.rcvd and exc.rcvd.code == 1008:
+                        raise ValueError(f"会话被拒绝，{exc.rcvd.reason}") from exc
+                    logger.warning("连接断开，{}", exc)
+                except OSError as exc:
+                    logger.warning("连接异常，{}", exc or type(exc).__name__)
+                await asyncio.sleep(2)
+                logger.info("正在重新连接")
         finally:
-            self.mic.stop()
-            self.speaker.stop()
-            await self.client.disconnect()
+            self._stop_audio()

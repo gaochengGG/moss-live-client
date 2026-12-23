@@ -17,10 +17,13 @@ class MossClient:
         self.config = config
         self.session_id = None
         self.ws = None
-        self.on_usage = None
+        self.on_usage = self.on_standby = None
         self.on_question = self.on_answer = None
         self.on_audio = self.on_interrupt = None
         self._outbox = None
+        self._reset_connection()
+
+    def _reset_connection(self):
         self._context = None
         self._turns = {}
         self._pending = {}
@@ -30,7 +33,7 @@ class MossClient:
         self.closed = False
 
     async def connect(self):
-        self.closing = self.closed = False
+        self._reset_connection()
         url = ENDPOINT + "?" + urlencode({"model": self.config.model})
         try:
             self.ws = await connect(
@@ -44,6 +47,8 @@ class MossClient:
             raise ConnectionError(f"握手失败 HTTP {status}") from exc
 
         data = await self._request("attach_session", "session_attached", session_id=self.session_id)
+        if self.session_id and self.session_id == data["session_id"]:
+            logger.info("原会话已恢复")
         self.session_id = data["session_id"]
         config = self.config
         if config.voice_name:
@@ -70,7 +75,10 @@ class MossClient:
                     if data.get("error"):
                         raise ValueError(f"{action} 配置失败，{data['error']}")
                     return data
-                self._event(name, data)
+                if name == "error":
+                    self._error(data, action)
+                else:
+                    self._event(name, data)
         raise ConnectionError("配置期间连接结束")
 
     async def run(self):
@@ -133,6 +141,9 @@ class MossClient:
                          played_audio_ms=played_ms)
 
     def _event(self, action, data):
+        if action in ("response.audio.started", "response.audio.done", "response.audio.stop",
+                      "response.ended", "session.paused", "session.resumed"):
+            logger.bind(file_only=True).debug("收到 {} {}", action, data)
         run_id = data.get("run_id")
         if action in ("input.transcript.done", "input.transcript.revised"):
             self.on_question(data["text"], data.get("turn"), action.endswith("revised"))
@@ -160,7 +171,12 @@ class MossClient:
             self._session_event(action, data)
 
     def _session_event(self, action, data):
-        if action == "session.closing":
+        if action in ("session.paused", "session.resumed"):
+            if self.on_standby:
+                self.on_standby(action == "session.paused")
+        elif action == "session.closing":
+            if data.get("reconnect") is False:
+                self.session_id = None
             self.closing = True
             logger.info("服务端即将关闭连接，{}", data.get("reason", ""))
         elif action == "session.closed" and not self.closed:
@@ -168,8 +184,26 @@ class MossClient:
             if "usage" in data and self.on_usage:
                 self.on_usage(data["usage"])
         elif action == "error":
-            error = data.get("error", data)
-            raise ValueError(f"MOSS 请求失败，{error}")
+            self._error(data)
+
+    def _error(self, data, request=None):
+        error = data.get("error", data)
+        if isinstance(error, str):
+            error = {"message": error}
+        code = error.get("code", "")
+        detail = f"{code} {error.get('message', '')}".strip()
+        if request == "attach_session" and self.session_id and code in {
+            "session_not_found", "session_expired", "invalid_session_id", "unknown_session",
+        }:
+            self.session_id = None
+            raise ConnectionError(f"原会话无法恢复，将新建会话，{detail}")
+        if code in {"server_error", "internal_error", "service_unavailable",
+                    "rate_limit_error", "rate_limit_exceeded", "concurrency_limit_exceeded"}:
+            raise ConnectionError(detail)
+        if request or code in {"authentication_error", "permission_error", "billing_error",
+                               "insufficient_credits", "invalid_session_option"}:
+            raise ValueError(f"MOSS 请求失败，{detail}")
+        logger.warning("MOSS 返回错误，{}", detail)
 
     async def disconnect(self):
         if self.ws is None:
@@ -190,3 +224,4 @@ class MossClient:
         finally:
             await self.ws.close()
             self.ws = None
+            self._reset_connection()

@@ -1,4 +1,5 @@
 import asyncio
+import time
 from collections import deque
 from threading import Lock
 
@@ -26,18 +27,28 @@ class Speaker:
             device=self.device, samplerate=self.rate, channels=1, dtype="int16",
             blocksize=self.rate // 100, callback=self._render,
         )
+        self._last_callback = time.monotonic()
         self.stream.start()
+
+    @property
+    def active(self):
+        import sounddevice as sd
+
+        try:
+            return self.stream.active and time.monotonic() - self._last_callback < 2
+        except sd.PortAudioError:
+            return False
 
     def enqueue(self, chunk: AudioChunk):
         with self._lock:
             self._queue.append(chunk)
 
     def _render(self, output, frames, timing, status):
+        self._last_callback = time.monotonic()
         output[:] = bytes(len(output))
         with self._lock:
-            while self._scheduled and self._scheduled[0][2] <= timing.currentTime:
-                chunk, _, _ = self._scheduled.popleft()
-                self._loop.call_soon_threadsafe(self.on_completed, chunk.response_id, chunk.chunk_id)
+            if self._scheduled and self._scheduled[0][2] <= timing.currentTime:
+                self._loop.call_soon_threadsafe(self._confirm, timing.currentTime)
 
             pos = 0
             while self._queue and pos < len(output):
@@ -52,6 +63,12 @@ class Speaker:
                 if self._offset == len(chunk.audio):
                     self._queue.popleft()
                     self._offset = 0
+
+    def _confirm(self, now):
+        with self._lock:
+            while self._scheduled and self._scheduled[0][2] <= now:
+                chunk, _, _ = self._scheduled.popleft()
+                self.on_completed(chunk.response_id, chunk.chunk_id)
 
     def interrupt(self, response_id: str):
         with self._lock:
