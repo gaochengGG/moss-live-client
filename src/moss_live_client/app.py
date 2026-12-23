@@ -120,9 +120,15 @@ class App:
                     logger.warning("等待音频设备就绪，{}", exc)
                     waiting = True
                 await asyncio.sleep(2)
-                # PortAudio 在初始化时枚举设备，两个流关闭后才能刷新列表。
-                sd._terminate()
-                sd._initialize()
+
+            # 刷新设备列表时只重试失败的步骤，避免初始化失败后重复终止 PortAudio。
+            for step in (sd._terminate, sd._initialize):
+                while True:
+                    try:
+                        step()
+                        break
+                    except sd.PortAudioError:
+                        await asyncio.sleep(2)
 
     async def _session(self):
         self._paused = False

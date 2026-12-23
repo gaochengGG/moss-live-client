@@ -3,7 +3,7 @@ import json
 from urllib.parse import urlencode
 
 from websockets.asyncio.client import connect
-from websockets.exceptions import ConnectionClosed, InvalidStatus
+from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidStatus
 
 from ..config import MossConfig
 from ..logger import logger
@@ -51,6 +51,10 @@ class MossClient:
             self.ws = await connect(
                 url, additional_headers={"Authorization": f"Bearer {self.config.api_key}"}
             )
+        except InvalidMessage as exc:
+            if isinstance(exc.__cause__, EOFError):
+                raise ConnectionError("WebSocket 握手期间连接中断") from exc
+            raise
         except InvalidStatus as exc:
             status = exc.response.status_code
             if 400 <= status < 500 and status not in (408, 429):

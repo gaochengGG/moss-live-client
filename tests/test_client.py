@@ -2,6 +2,8 @@ import json
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from websockets.exceptions import InvalidMessage
+
 from moss_live_client.config import MossConfig
 from moss_live_client.moss.client import MossClient
 
@@ -46,6 +48,15 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("secret", str(requests))
         self.assertNotIn("secret", self.connect.call_args.args[0])
         self.assertEqual(self.usage, [{"total_duration_ms": 50}])
+
+    async def test_handshake_retries_only_on_eof(self):
+        interrupted = InvalidMessage("握手中断")
+        interrupted.__cause__ = EOFError()
+        self.connect.side_effect = [interrupted, InvalidMessage("响应格式错误")]
+        with self.assertRaises(ConnectionError):
+            await self.client.connect()
+        with self.assertRaises(InvalidMessage):
+            await self.client.connect()
 
     async def test_bad_voice(self):
         self.ws.recv.side_effect = [

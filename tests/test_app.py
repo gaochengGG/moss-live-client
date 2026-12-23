@@ -23,6 +23,17 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
         self.app.speaker.start.assert_called_once()
         self.app.client.connect.assert_not_called()
 
+    async def test_audio_refresh_retries_only_the_failed_step(self):
+        sd = Mock(PortAudioError=RuntimeError)
+        sd._terminate.side_effect = [RuntimeError("terminate"), None]
+        sd._initialize.side_effect = [RuntimeError("initialize"), None]
+        self.app.mic.start.side_effect = [ValueError("device"), None]
+        with patch.dict("sys.modules", sounddevice=sd), patch("asyncio.sleep"):
+            await self.app._start_audio()
+        self.assertEqual(sd._terminate.call_count, 2)
+        self.assertEqual(sd._initialize.call_count, 2)
+        self.app.speaker.start.assert_called_once()
+
     async def test_voice_devices_survive_network_loss(self):
         self.app.client.run.side_effect = ConnectionError
         with self.assertRaises(ConnectionError):
