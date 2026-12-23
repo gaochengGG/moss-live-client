@@ -1,0 +1,84 @@
+import asyncio
+from collections import deque
+from threading import Lock
+
+from .chunk import AudioChunk
+
+
+class Speaker:
+    def __init__(self, device, rate: int, on_completed, on_stopped):
+        self.device = device
+        self.rate = rate
+        self.on_completed = on_completed
+        self.on_stopped = on_stopped
+        self.stream = None
+        self._lock = Lock()
+        self._queue = deque()
+        self._offset = 0
+        # 声卡已接收、尚未实际播完的片段及预计播放时间。
+        self._scheduled = deque()
+
+    def start(self):
+        import sounddevice as sd
+
+        self._loop = asyncio.get_running_loop()
+        self.stream = sd.RawOutputStream(
+            device=self.device, samplerate=self.rate, channels=1, dtype="int16",
+            blocksize=self.rate // 100, callback=self._render,
+        )
+        self.stream.start()
+
+    def enqueue(self, chunk: AudioChunk):
+        with self._lock:
+            self._queue.append(chunk)
+
+    def _render(self, output, frames, timing, status):
+        output[:] = bytes(len(output))
+        with self._lock:
+            while self._scheduled and self._scheduled[0][2] <= timing.currentTime:
+                chunk, _, _ = self._scheduled.popleft()
+                self._loop.call_soon_threadsafe(self.on_completed, chunk.response_id, chunk.chunk_id)
+
+            pos = 0
+            while self._queue and pos < len(output):
+                chunk = self._queue[0]
+                if self._offset == 0:
+                    start = timing.outputBufferDacTime + pos / (2 * self.rate)
+                    self._scheduled.append((chunk, start, start + len(chunk.audio) / (2 * self.rate)))
+                count = min(len(output) - pos, len(chunk.audio) - self._offset)
+                output[pos:pos + count] = chunk.audio[self._offset:self._offset + count]
+                pos += count
+                self._offset += count
+                if self._offset == len(chunk.audio):
+                    self._queue.popleft()
+                    self._offset = 0
+
+    def interrupt(self, response_id: str):
+        with self._lock:
+            now = self.stream.time
+            played_ms = 0
+            for chunk, start, end in self._scheduled:
+                if chunk.response_id != response_id:
+                    continue
+                if end <= now:
+                    self.on_completed(response_id, chunk.chunk_id)
+                else:
+                    played_ms = max(0, round((now - start) * 1000))
+                    break
+            if self._queue and self._queue[0].response_id == response_id:
+                self._offset = 0
+            self._queue = deque(c for c in self._queue if c.response_id != response_id)
+            self._scheduled = deque(s for s in self._scheduled if s[0].response_id != response_id)
+        self.on_stopped(response_id, played_ms)
+
+    def clear(self):
+        with self._lock:
+            self._queue.clear()
+            self._scheduled.clear()
+            self._offset = 0
+
+    def stop(self):
+        if self.stream:
+            self.stream.close()
+            self.stream = None
+        self.clear()

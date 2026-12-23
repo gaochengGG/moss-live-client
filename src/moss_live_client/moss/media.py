@@ -1,0 +1,7 @@
+from ..audio.chunk import AudioChunk
+
+
+def audio_chunk(context, pcm: bytes) -> AudioChunk:
+    if not context or not pcm or len(pcm) % 2:
+        raise ConnectionError("音频片段缺少关联信息或 PCM 长度异常")
+    return AudioChunk(pcm, context["run_id"], context["chunk_id"])

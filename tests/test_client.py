@@ -48,3 +48,31 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             await self.client.connect()
         await self.client.disconnect()
         self.ws.close.assert_awaited_once()
+
+    async def test_voice_round_trip(self):
+        import asyncio
+
+        messages = asyncio.Queue()
+        self.ws.recv.side_effect = messages.get
+        answers = []
+        self.client.on_answer = lambda *args: answers.append(args)
+        self.client.on_audio = lambda c: self.client.chunk_completed(c.response_id, c.chunk_id)
+        self.client.ws = self.ws
+        task = asyncio.create_task(self.client.run())
+        await asyncio.sleep(0)
+        self.client.send_audio(bytes(640))
+        for run in ("first", "second"):
+            ids = dict(run_id=run, turn_id=run)
+            for message in (event("response.audio.context", **ids, chunk_id="c"),
+                            bytes(960), event("response.audio.done", **ids),
+                            event("output.transcript.done", **ids, text=run),
+                            event("response.ended", **ids, status="completed")):
+                messages.put_nowait(message)
+        await asyncio.sleep(0)
+        messages.put_nowait(event("session.closed"))
+        await asyncio.wait_for(task, 1)
+        self.assertEqual(answers, [("first", False), ("second", False)])
+        sent = [c.args[0] for c in self.ws.send.call_args_list]
+        self.assertEqual(sent[1], bytes(640))
+        self.assertEqual([json.loads(s)["action"] for s in sent[2:]],
+                         ["playback.chunk.completed", "playback.completed"] * 2)
