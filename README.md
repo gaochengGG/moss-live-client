@@ -52,11 +52,13 @@ uv run --locked python -m moss_live_client
 
 ## 接入工具
 
-自定义工具放在 [tools/](src/moss_live_client/tools/) 下。每个工具模块可用 `from .tools import Tool` 定义工具实例，再在 [tools/__init__.py](src/moss_live_client/tools/__init__.py) 中导入实例，以工具名为键加入 `TOOLS`。默认工具表为空。
+自定义工具放在 [tools/](src/moss_live_client/tools/) 下。工具模块可用 `from .core import Tool` 导入工具类。在 [tools/core.py](src/moss_live_client/tools/core.py) 的 `init_tools()` 中导入工具实例，以工具名为键加入 `TOOLS`。需要释放的资源在 `close_tools()` 中关闭。默认工具表为空。
 
 参数定义使用 JSON Schema。工具函数以关键字参数接收输入，自行校验业务参数，返回字符串或可序列化为 JSON 的结果。
 
 支持 `sync` 和只读的 `async_query`。两种模式均可使用普通函数或协程函数。普通函数在线程中执行，取消请求无法强制停止正在运行的线程，客户端会丢弃失效结果。
+
+工具模块可用 `from .core import notify` 导入公共函数，调用 `notify("任务已完成")` 请求原文播报。工作线程也可以调用。播报会等待当前回答结束，独立于工具结果回传。断线期间的通知不会补发。
 
 ## 测试与设计
 

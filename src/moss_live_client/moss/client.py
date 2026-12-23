@@ -230,6 +230,10 @@ class MossClient:
         self._awaiting_ack.discard(call_id)
         self.on_cancel(call_id)
 
+    def speak(self, text: str):
+        """按原文播报，不打断当前回答。"""
+        self._send_event("response.create", response={"speech": text, "interrupt": False})
+
     def tool_result(self, call_id, output):
         self._awaiting_ack.add(call_id)
         self._send_event(

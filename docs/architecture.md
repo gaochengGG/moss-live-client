@@ -14,6 +14,7 @@ flowchart TB
     App -.-> Client["MossClient · 协议与通信"]
     App -.-> Video["Video · 摄像头与编码器"]
     App -.-> Tools["Tools · 工具执行"]
+    Tools -->|播报通知| App
     Audio -->|麦克风音频、播放反馈| Client
     Client -->|助手音频| Audio
     Video -->|编码后的视频帧| Client
@@ -65,6 +66,7 @@ sequenceDiagram
 
 - **待机与唤醒**　MossClient 通知 App，App 控制视频上传的暂停与恢复。麦克风持续采集并上传音频。
 - **工具调用**　MossClient 通知 App，App 调用 Tools，再将结果交给 MossClient 回传。工具注册时声明 `sync` 或 `async_query`，两者共用执行流程。App 按服务端请求协调异步查询的修改和取消。
+- **工具通知**　App 启动时绑定 `tools.on_notify`，退出时解除绑定。工具调用 `notify(text)` 后，App 将文本交给事件循环中的 MossClient 请求播报。
 
 ## 并发与生命周期
 

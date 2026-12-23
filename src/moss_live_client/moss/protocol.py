@@ -1,5 +1,5 @@
 from ..config import MossConfig, VideoConfig
-from ..tools import Tool
+from ..tools.core import Tool
 
 
 def tool_definition(tool: Tool) -> dict:

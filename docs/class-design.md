@@ -44,4 +44,4 @@ classDiagram
 
 - **连接与回调**　App 在程序启动时创建一个 MossClient，为各类事件分别绑定回调。重连时复用该对象和回调，重建 WebSocket 连接。正常设备保持打开，旧连接的会话信息只保留内存中的 `session_id`。
 - **播放与打断**　MossClient 按服务端原始分块生成 AudioChunk，并维护与协议标识的对应关系。App 收到打断通知后指示 Speaker 清理对应回答的待播音频，不主动清理操作系统缓冲区。
-- **工具调用**　工具按名称查找，初版工具集合为空。MossClient 根据执行模式生成注册信息，`handler` 仅供本地调用。App 以相同流程执行 `sync` 和 `async_query`，将结果交回 MossClient，并按服务端请求协调异步查询的修改和取消。
+- **工具调用**　初版工具集合为空。MossClient 根据执行模式生成注册信息，`handler` 仅供本地调用。App 按名称查找工具，调用 `tool.execute(arguments)` 执行 `sync` 或 `async_query` 工具，将结果交回 MossClient，并按服务端请求协调异步查询的修改和取消。

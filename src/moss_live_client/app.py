@@ -8,7 +8,7 @@ from .audio.speaker import Speaker
 from .config import Config
 from .logger import logger
 from .moss.client import MossClient
-from .tools import TOOLS, close_tools, execute, init_tools
+from .tools import core as tools
 from .video.camera import Video
 
 
@@ -17,7 +17,7 @@ class App:
 
     def __init__(self, config: Config):
         self.client = MossClient(
-            config.moss, config.video if config.video.enabled else None, TOOLS.values()
+            config.moss, config.video if config.video.enabled else None, tools.TOOLS.values()
         )
         self._calls = {}
         self.client.on_tool = self._start_tool
@@ -61,6 +61,10 @@ class App:
                 self.video.resume()
         logger.info("进入语音待机" if paused else "语音唤醒")
 
+    def _notify(self, text: str):
+        # 工具可能从工作线程发来通知，发送队列只在事件循环中操作。
+        self._loop.call_soon_threadsafe(self.client.speak, text)
+
     def _start_tool(self, call_id, name, arguments):
         # 接收循环只负责启动任务，工具执行期间仍能收到插话、改参和取消事件。
         self._calls[call_id] = asyncio.create_task(self._execute(call_id, name, arguments))
@@ -72,14 +76,14 @@ class App:
             logger.info("取消工具调用 {}", call_id)
 
     async def _execute(self, call_id, name, arguments):
-        tool = TOOLS.get(name)
+        tool = tools.TOOLS.get(name)
         logger.info(
             "工具 {} [{}] 参数 {}", name, tool.execution_mode if tool else "未知", arguments
         )
         try:
             if not tool:
                 raise ValueError(f"未注册工具 {name}")
-            result = await execute(tool, arguments)
+            result = await tool.execute(arguments)
             output = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
         except Exception as exc:  # noqa: BLE001 - 自定义工具的异常不能中断通话
             output = f"工具执行失败，{exc}"
@@ -155,8 +159,10 @@ class App:
             await self.client.disconnect()
 
     async def run(self):
+        self._loop = asyncio.get_running_loop()
+        tools.on_notify = self._notify
         try:
-            init_tools()
+            tools.init_tools()
             while True:
                 if self.mic.stream is None:
                     await self._start_audio()
@@ -171,7 +177,8 @@ class App:
                 await asyncio.sleep(2)
                 logger.info("正在重新连接")
         finally:
+            tools.on_notify = None
             self._stop_audio()
             if self.video:
                 await self.video.stop()
-            close_tools()
+            tools.close_tools()

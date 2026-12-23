@@ -1,12 +1,13 @@
 import asyncio
 import json
+import threading
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from moss_live_client.app import App
 from moss_live_client.config import AudioConfig, Config, MossConfig, VideoConfig
 from moss_live_client.moss.protocol import tool_definition
-from moss_live_client.tools import TOOLS, Tool
+from moss_live_client.tools.core import TOOLS, Tool, notify
 
 
 class ToolTests(unittest.IsolatedAsyncioTestCase):
@@ -28,6 +29,33 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
 
     def receive(self):
         return json.loads(self.client._outbox.get_nowait())
+
+    async def test_notify_from_worker_thread(self):
+        self.app.mic = Mock()
+        self.app.speaker = Mock()
+
+        async def connection():
+            worker = threading.Thread(target=notify, args=("任务完成",))
+            worker.start()
+            worker.join()
+            # 工作线程只提交回调，等事件循环恢复后才写入发送队列。
+            self.assertTrue(self.client._outbox.empty())
+            await asyncio.sleep(0)
+            self.assertEqual(
+                self.receive(),
+                {
+                    "action": "response.create",
+                    "response": {"speech": "任务完成", "interrupt": False},
+                },
+            )
+            raise asyncio.CancelledError
+
+        with patch.object(self.app, "_call", connection), self.assertRaises(asyncio.CancelledError):
+            await self.app.run()
+
+        notify("退出后不再播报")
+        await asyncio.sleep(0)
+        self.assertTrue(self.client._outbox.empty())
 
     async def test_once_and_ack(self):
         registration = tool_definition(self.tool)
