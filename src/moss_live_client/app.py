@@ -8,7 +8,7 @@ from .audio.speaker import Speaker
 from .config import Config
 from .logger import logger
 from .moss.client import MossClient
-from .tools import TOOLS, execute
+from .tools import TOOLS, close_tools, execute, init_tools
 from .video.camera import Video
 
 
@@ -156,6 +156,7 @@ class App:
 
     async def run(self):
         try:
+            init_tools()
             while True:
                 if self.mic.stream is None:
                     await self._start_audio()
@@ -173,3 +174,4 @@ class App:
             self._stop_audio()
             if self.video:
                 await self.video.stop()
+            close_tools()
