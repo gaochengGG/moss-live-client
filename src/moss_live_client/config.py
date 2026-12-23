@@ -33,10 +33,16 @@ class VideoConfig:
 
 
 @dataclass
+class RobotConfig:
+    enabled: bool = False
+
+
+@dataclass
 class Config:
     moss: MossConfig
     audio: AudioConfig
     video: VideoConfig
+    robot: RobotConfig = field(default_factory=RobotConfig)
 
 
 def load_config() -> Config:
@@ -45,8 +51,8 @@ def load_config() -> Config:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except OSError as exc:
         raise ValueError(f"无法读取 {path}，请从 config.json 复制并填写配置") from exc
-    if not isinstance(raw, dict) or raw.keys() - {"moss", "audio", "video"}:
-        raise ValueError("顶层只允许 moss、audio 和 video 三组配置")
+    if not isinstance(raw, dict) or raw.keys() - {"moss", "audio", "video", "robot"}:
+        raise ValueError("顶层只允许 moss、audio、video 和 robot 四组配置")
 
     # prompts 只用于配置文件分组，会话仍分别发送 persona 和 instructions。
     moss_data = raw.get("moss", {})
@@ -59,6 +65,7 @@ def load_config() -> Config:
         moss = MossConfig(**moss_data, **prompts)
         audio = AudioConfig(**raw.get("audio", {}))
         video = VideoConfig(**raw.get("video", {}))
+        robot = RobotConfig(**raw.get("robot", {}))
     except TypeError as exc:
         raise ValueError(f"配置字段错误，{exc}") from exc
 
@@ -95,7 +102,9 @@ def load_config() -> Config:
         raise ValueError("视频宽高必须为正整数")
     if type(video.fps) is not int or not 1 <= video.fps <= 30:
         raise ValueError("video.fps 应为 1 到 30 的整数")
-    return Config(moss, audio, video)
+    if type(robot.enabled) is not bool:
+        raise ValueError("robot.enabled 应为布尔值")
+    return Config(moss, audio, video, robot)
 
 
 def check_device(name, value):

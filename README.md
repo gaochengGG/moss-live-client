@@ -52,6 +52,26 @@ uv run --locked python -m moss_live_client
 
 复制示例后会使用“小麦”人设和上面的回答要求。可单独修改 `persona` 或 `instructions`，将任一字段设为 `null` 或省略该字段即可沿用服务端默认行为。
 
+## 机器人控制（可选）
+
+默认关闭。以 Ubuntu 22.04 和 ROS 2 Humble 为例，在项目根目录用系统 Python 编译接口包。首次使用或接口变更后再编译。
+
+```bash
+source /opt/ros/humble/setup.bash
+colcon build --base-paths src/moss_live_client/tools/robot/interfaces \
+  --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3 -DPYTHON_EXECUTABLE=/usr/bin/python3
+```
+
+将 `config.local.json` 中的 `robot.enabled` 设为 `true`。每次打开新终端时加载 ROS 2 和接口包，再启动客户端。
+
+```bash
+source /opt/ros/humble/setup.bash
+source install/local_setup.bash
+uv run --locked --python /usr/bin/python3 python -m moss_live_client
+```
+
+可说“执行路线 001”“暂停”“继续”。受理成功只表示请求已提交。当前 `robotbase` 会拒绝带执行 ID 的停止请求。详见[机器人控制说明](docs/specs/001-robot-control.md)。
+
 ## 接入工具
 
 自定义工具放在 [tools/](src/moss_live_client/tools/) 下。工具模块可用 `from .core import Tool` 导入工具类。在 [tools/core.py](src/moss_live_client/tools/core.py) 的 `init_tools()` 中导入工具实例，以工具名为键加入 `TOOLS`。需要释放的资源在 `close_tools()` 中关闭。默认工具表为空。

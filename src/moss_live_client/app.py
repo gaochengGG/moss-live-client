@@ -16,6 +16,7 @@ class App:
     """协调设备和会话。音视频数据通过回调直接在设备和 MossClient 之间传递。"""
 
     def __init__(self, config: Config):
+        self._robot_enabled = config.robot.enabled
         self.client = MossClient(
             config.moss, config.video if config.video.enabled else None, tools.TOOLS.values()
         )
@@ -168,7 +169,7 @@ class App:
         self._loop = asyncio.get_running_loop()
         tools.on_notify = self._notify
         try:
-            tools.init_tools()
+            tools.init_tools(robot_enabled=self._robot_enabled)
             while True:
                 if self.mic.stream is None:
                     await self._start_audio()

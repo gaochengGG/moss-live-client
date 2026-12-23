@@ -1,0 +1,10 @@
+# Request
+string command_id
+string intent
+string target_id
+---
+# Acceptance does not mean execution has completed.
+bool accepted
+string execution_id
+string code
+string message

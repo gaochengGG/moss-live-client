@@ -28,12 +28,19 @@ TOOLS: dict[str, Tool] = {}
 on_notify: Callable[[str], None] | None = None
 
 
-def init_tools():
+def init_tools(*, robot_enabled: bool = False):
     """启动时初始化需要资源的工具，并注册到 TOOLS。"""
+    if robot_enabled:
+        from . import robot
+
+        robot.init()
 
 
 def close_tools():
     """退出时释放工具占用的资源。"""
+    from . import robot
+
+    robot.close()
 
 
 def notify(text: str) -> None:

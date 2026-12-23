@@ -33,9 +33,13 @@ class ConfigTests(unittest.TestCase):
             self.assertNotIn("secret", repr(config))
             self.assertEqual(config.moss.idle_timeout_s, 30)
             self.assertFalse(config.video.enabled)
+            self.assertFalse(config.robot.enabled)
+            path.write_text('{"moss":{"api_key":"secret"},"robot":{"enabled":true}}')
+            self.assertTrue(load_config().robot.enabled)
             for bad in (
                 {"moss": {"idle_timeout_s": 4}},
                 {"video": {"fps": 31}},
+                {"robot": {"enabled": "false"}},
                 {"audio": {"speaker": False}},
                 {"moss": {"speed": 2}},
                 {"moss": {"prompts": "default"}},
