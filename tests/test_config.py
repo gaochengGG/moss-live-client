@@ -1,7 +1,8 @@
 import json
+import os
 import tempfile
 import unittest
-from contextlib import chdir, redirect_stderr
+from contextlib import contextmanager, redirect_stderr
 from io import StringIO
 from pathlib import Path
 
@@ -10,9 +11,20 @@ from moss_live_client.logger import configure_logging, logger
 from moss_live_client.moss.protocol import session_options
 
 
+@contextmanager
+def temporary_working_directory():
+    previous = Path.cwd()
+    with tempfile.TemporaryDirectory() as folder:
+        os.chdir(folder)
+        try:
+            yield
+        finally:
+            os.chdir(previous)
+
+
 class ConfigTests(unittest.TestCase):
     def test_defaults_and_invalid_values(self):
-        with tempfile.TemporaryDirectory() as folder, chdir(folder):
+        with temporary_working_directory():
             path = Path("config.local.json")
             with self.assertRaises(ValueError):
                 load_config()
@@ -39,7 +51,7 @@ class ConfigTests(unittest.TestCase):
     def test_prompts_in_session(self):
         persona = {"name": "小麦", "prompt": "你是一名科学讲解员。"}
         instructions = "先回答问题。\n再举例说明。"
-        with tempfile.TemporaryDirectory() as folder, chdir(folder):
+        with temporary_working_directory():
             for prompts in (
                 {"persona": persona, "instructions": instructions},
                 {"persona": None, "instructions": instructions},
@@ -57,7 +69,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_logging(self):
         terminal = StringIO()
-        with tempfile.TemporaryDirectory() as folder, chdir(folder), redirect_stderr(terminal):
+        with temporary_working_directory(), redirect_stderr(terminal):
             for _ in range(2):
                 configure_logging("secret")
                 logger.info("普通 secret")

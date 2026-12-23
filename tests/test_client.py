@@ -1,3 +1,4 @@
+import asyncio
 import json
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -18,9 +19,9 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.client = MossClient(MossConfig("secret", voice_name="test", speed=1.2))
         self.usage = []
         self.client.on_usage = self.usage.append
-        self.connect = self.enterContext(
-            patch("moss_live_client.moss.client.connect", new=AsyncMock(return_value=self.ws))
-        )
+        connect = patch("moss_live_client.moss.client.connect", new=AsyncMock(return_value=self.ws))
+        self.connect = connect.start()
+        self.addCleanup(connect.stop)
 
     async def test_handshake(self):
         self.ws.recv.side_effect = [
@@ -69,9 +70,14 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         await self.client.disconnect()
         self.ws.close.assert_awaited_once()
 
-    async def test_voice_round_trip(self):
-        import asyncio
+    async def test_disconnect_timeout_still_closes_socket(self):
+        self.client.ws = self.ws
+        self.ws.recv.side_effect = asyncio.TimeoutError
+        await self.client.disconnect()
+        self.ws.close.assert_awaited_once()
+        self.assertIsNone(self.client.ws)
 
+    async def test_voice_round_trip(self):
         messages = asyncio.Queue()
         self.ws.recv.side_effect = messages.get
         answers = []

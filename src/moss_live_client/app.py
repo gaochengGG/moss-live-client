@@ -178,7 +178,7 @@ class App:
                     if exc.rcvd and exc.rcvd.code == 1008:
                         raise ValueError(f"会话被拒绝，{exc.rcvd.reason}") from exc
                     logger.warning("连接断开，{}", exc)
-                except OSError as exc:
+                except (OSError, asyncio.TimeoutError) as exc:
                     logger.warning("连接异常，{}", exc or type(exc).__name__)
                 await asyncio.sleep(2)
                 logger.info("正在重新连接")

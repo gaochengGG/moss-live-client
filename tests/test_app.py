@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -33,6 +34,13 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sd._terminate.call_count, 2)
         self.assertEqual(sd._initialize.call_count, 2)
         self.app.speaker.start.assert_called_once()
+
+    async def test_reconnect_after_handshake_timeout(self):
+        # Python 3.10 的 asyncio.TimeoutError 不属于 OSError。
+        self.app.client.connect.side_effect = [asyncio.TimeoutError, asyncio.CancelledError]
+        with patch("asyncio.sleep"), self.assertRaises(asyncio.CancelledError):
+            await self.app.run()
+        self.assertEqual(self.app.client.connect.await_count, 2)
 
     async def test_voice_devices_survive_network_loss(self):
         self.app.client.run.side_effect = ConnectionError

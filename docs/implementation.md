@@ -40,7 +40,7 @@ moss-live-client/
 
 | 用途 | 选型 |
 | --- | --- |
-| 运行环境 | Python 3.12，使用 uv 管理环境与依赖。 |
+| 运行环境 | Python 3.10 或 3.12，使用 uv 管理环境与依赖。 |
 | 通信与并发 | `websockets` + `asyncio`，阻塞式设备操作按需使用 `threading`。 |
 | 音频 | `sounddevice`（PortAudio），单声道 PCM16，采集 16 kHz、播放 48 kHz。 |
 | 视频 | `opencv-python-headless` 采集，PyAV（`av`）按协商参数编码 VP8。 |

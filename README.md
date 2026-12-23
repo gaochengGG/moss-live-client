@@ -4,12 +4,14 @@
 
 ## 运行
 
-使用 Python 3.12 和 uv。Linux 需要 PortAudio，Ubuntu 可安装 `libportaudio2`。在项目根目录执行以下命令。
+支持 Python 3.10 和 3.12，使用 uv 管理依赖。Linux 需要 PortAudio，Ubuntu 可安装 `libportaudio2`。在项目根目录执行以下命令。
 
 ```bash
 uv sync --locked --python 3.12
 cp -n config.json config.local.json
 ```
+
+使用 Ubuntu 22.04 的系统 Python 3.10 时，将第一条命令换成 `uv sync --locked --python /usr/bin/python3`。
 
 在 `config.local.json` 中填写 `moss.api_key` 后启动。
 

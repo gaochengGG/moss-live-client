@@ -14,7 +14,9 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.handler = AsyncMock(return_value={"result": 1})
         self.tool = Tool("query", "查询", {"type": "object"}, "async_query", self.handler)
-        self.enterContext(patch.dict(TOOLS, query=self.tool))
+        registry = patch.dict(TOOLS, query=self.tool)
+        registry.start()
+        self.addCleanup(registry.stop)
         self.app = App(Config(MossConfig(), AudioConfig(), VideoConfig()))
         self.client = self.app.client
         self.client._outbox = asyncio.Queue()

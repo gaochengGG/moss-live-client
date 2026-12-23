@@ -97,19 +97,22 @@ class MossClient:
         """初始化时逐项等待配置回执，同时处理期间到达的待机等事件。"""
         logger.bind(file_only=True).debug("发送 {} {}", action, params)
         await self.ws.send(json.dumps({"action": action, **params}))
-        async with asyncio.timeout(15):
-            while not self.closed:
-                event = json.loads(await self.ws.recv())
-                name, data = event["action"], event.get("data") or {}
-                if name == expected:
-                    logger.bind(file_only=True).debug("收到 {} {}", name, data)
-                    if data.get("error"):
-                        raise ValueError(f"{action} 配置失败，{data['error']}")
-                    return data
-                if name == "error":
-                    self._error(data, action)
-                else:
-                    self._event(name, data)
+        # 超时覆盖整个等待过程，收到其他事件时不重新计时。
+        return await asyncio.wait_for(self._wait_for_reply(action, expected), timeout=15)
+
+    async def _wait_for_reply(self, action, expected):
+        while not self.closed:
+            event = json.loads(await self.ws.recv())
+            name, data = event["action"], event.get("data") or {}
+            if name == expected:
+                logger.bind(file_only=True).debug("收到 {} {}", name, data)
+                if data.get("error"):
+                    raise ValueError(f"{action} 配置失败，{data['error']}")
+                return data
+            if name == "error":
+                self._error(data, action)
+            else:
+                self._event(name, data)
         raise ConnectionError("配置期间连接结束")
 
     async def run(self):
@@ -351,21 +354,23 @@ class MossClient:
             raise ValueError(f"MOSS 请求失败，{detail}")
         logger.warning("MOSS 返回错误，{}", detail)
 
+    async def _close_session(self):
+        if not self.closing:
+            await self.ws.send('{"action":"session.close"}')
+        while not self.closed:
+            message = await self.ws.recv()
+            if isinstance(message, str):
+                event = json.loads(message)
+                if event["action"] == "session.closed":
+                    self._event("session.closed", event["data"])
+
     async def disconnect(self):
         if self.ws is None:
             return
         try:
             if not self.closed:
-                async with asyncio.timeout(5):
-                    if not self.closing:
-                        await self.ws.send('{"action":"session.close"}')
-                    while not self.closed:
-                        message = await self.ws.recv()
-                        if isinstance(message, str):
-                            event = json.loads(message)
-                            if event["action"] == "session.closed":
-                                self._event("session.closed", event["data"])
-        except (ConnectionClosed, OSError, TimeoutError):
+                await asyncio.wait_for(self._close_session(), timeout=5)
+        except (ConnectionClosed, OSError, asyncio.TimeoutError):
             logger.bind(file_only=True).debug("连接结束，未收到用量回执")
         finally:
             await self.ws.close()

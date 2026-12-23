@@ -1,13 +1,13 @@
 [project]
 name = "moss-live-client"
 version = "0.1.0"
-requires-python = ">=3.12"
+requires-python = ">=3.10"
 dependencies = [
     "loguru>=0.7.3",
     "websockets>=15",
     "sounddevice>=0.5.3",
     "opencv-python-headless>=5.1.0.95",
-    "av>=19.1.0",
+    "av>=17.1.0",
 ]
 
 [build-system]
