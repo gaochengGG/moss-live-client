@@ -18,9 +18,17 @@ class MossConfig:
 
 
 @dataclass
+class AECConfig:
+    enabled: bool = False
+    monitor: str | None = None
+    delay_ms: int = 100
+
+
+@dataclass
 class AudioConfig:
     microphone: str | int | None = None
     speaker: str | int | None = None
+    aec: AECConfig = field(default_factory=AECConfig)
 
 
 @dataclass
@@ -63,7 +71,11 @@ def load_config() -> Config:
         raise ValueError("moss.prompts 应为只包含 persona 和 instructions 的对象")
     try:
         moss = MossConfig(**moss_data, **prompts)
-        audio = AudioConfig(**raw.get("audio", {}))
+        audio_data = raw.get("audio", {})
+        if not isinstance(audio_data, dict):
+            raise TypeError("audio 应为对象")
+        aec = AECConfig(**audio_data.pop("aec", {}))
+        audio = AudioConfig(**audio_data, aec=aec)
         video = VideoConfig(**raw.get("video", {}))
         robot = RobotConfig(**raw.get("robot", {}))
     except TypeError as exc:
@@ -92,9 +104,15 @@ def load_config() -> Config:
     if type(idle) not in (float, int) or not (idle == 0 or 5 <= idle <= 60):
         raise ValueError("moss.idle_timeout_s 应为 0 或 5 到 60 秒")
 
-    for name, device in vars(audio).items():
+    for name, device in (("microphone", audio.microphone), ("speaker", audio.speaker)):
         if device is not None:
             check_device(f"audio.{name}", device)
+    if type(aec.enabled) is not bool:
+        raise ValueError("audio.aec.enabled 应为布尔值")
+    if aec.monitor is not None and (not isinstance(aec.monitor, str) or not aec.monitor.strip()):
+        raise ValueError("audio.aec.monitor 应为监视源名称或 null")
+    if type(aec.delay_ms) is not int or aec.delay_ms < 0:
+        raise ValueError("audio.aec.delay_ms 应为非负整数")
     check_device("video.camera", video.camera)
     if type(video.enabled) is not bool:
         raise ValueError("video.enabled 应为布尔值")

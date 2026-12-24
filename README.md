@@ -19,7 +19,7 @@ cp -n config.json config.local.json
 uv run --locked python -m moss_live_client
 ```
 
-开口唤醒，按 `Ctrl+C` 挂断。没有软件回声消除，建议使用耳机。麦克风在待机时仍持续上传音频。通话和待机会产生用量，挂断时如收到用量回执会显示在终端。
+开口唤醒，按 `Ctrl+C` 挂断。软件回声消除默认关闭，建议使用耳机或按下文启用。麦克风在待机时仍持续上传音频。通话和待机会产生用量，挂断时如收到用量回执会显示在终端。
 
 ## 配置
 
@@ -31,6 +31,14 @@ uv run --locked python -m moss_live_client
 - 音色 ID `voice_name`、语速 `speed`、增益 `volume_db`、语言 `reply_language` 和接话场景 `scenario` 的格式见 [MOSS-Live API](https://platform.moss.cn/docs/reference/moss-live/)。
 
 日志写入 `logs/`，按天轮转、保留 7 天。日志包含对话、工具参数和返回内容，请妥善保管。密钥、运行配置和日志均不提交到仓库。
+
+### 软件回声消除（可选）
+
+Linux x64 和 ARM64 已附带 WebRTC AEC3。启用时需要 PulseAudio 或 PipeWire 的 PulseAudio 兼容服务，以及 `parec`（Ubuntu 可安装 `pulseaudio-utils`）。将 `config.local.json` 中的 `audio.aec.enabled` 设为 `true`。
+
+默认监听系统默认输出。使用其他扬声器时，运行 `pactl list short sources`，将对应的监视源名称填入 `audio.aec.monitor`。请确认播放经过该输出。延迟估计 `audio.aec.delay_ms` 默认为 100 毫秒。
+
+回声消除不可用时会提示并继续上传原始麦克风音频，外放可能导致误识别。详见[回声消除说明](docs/specs/002-echo-cancellation.md)。
 
 ### 提示词与人设
 

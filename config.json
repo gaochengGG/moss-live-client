@@ -18,7 +18,12 @@
   },
   "audio": {
     "microphone": null,
-    "speaker": null
+    "speaker": null,
+    "aec": {
+      "enabled": true,
+      "monitor": null,
+      "delay_ms": 100
+    }
   },
   "video": {
     "enabled": false,

@@ -3,6 +3,7 @@ import json
 
 from websockets.exceptions import ConnectionClosed
 
+from .audio.aec import AEC
 from .audio.microphone import Microphone
 from .audio.speaker import Speaker
 from .config import Config
@@ -32,7 +33,12 @@ class App:
                 self.client.send_video,
                 self.client.close_video,
             )
-        self.mic = Microphone(config.audio.microphone, 16000, self.client.send_audio)
+        self.aec = None
+        on_audio = self.client.send_audio
+        if config.audio.aec.enabled:
+            self.aec = AEC(config.audio.aec, on_audio)
+            on_audio = self.aec.process
+        self.mic = Microphone(config.audio.microphone, 16000, on_audio)
         self.speaker = Speaker(
             config.audio.speaker, 48000, self.client.chunk_completed, self.client.playback_stopped
         )
@@ -96,9 +102,11 @@ class App:
             logger.info("工具 {} 返回 {}", name, output)
             self.client.tool_result(call_id, output)
 
-    def _stop_audio(self):
+    async def _stop_audio(self):
         self.mic.stop()
         self.speaker.stop()
+        if self.aec:
+            await self.aec.stop()
 
     async def _start_audio(self):
         import sounddevice as sd
@@ -108,6 +116,8 @@ class App:
             try:
                 self.mic.start()
                 self.speaker.start()
+                if self.aec:
+                    self.aec.start()
                 logger.info("音频设备已就绪")
                 logger.bind(file_only=True).debug(
                     "麦克风 {} 16 kHz，扬声器 {} 48 kHz",
@@ -116,7 +126,7 @@ class App:
                 )
                 return
             except (sd.PortAudioError, ValueError) as exc:
-                self._stop_audio()
+                await self._stop_audio()
                 if not waiting:
                     logger.warning("等待音频设备就绪，{}", exc)
                     waiting = True
@@ -148,12 +158,12 @@ class App:
                 await asyncio.wait([session], timeout=1)
                 if not self.mic.active or not self.speaker.active:
                     logger.warning("音频设备已断开，等待恢复")
-                    self._stop_audio()
+                    await self._stop_audio()
                     return
             # wait 只等待任务结束，在这里取出异常，交给 run 判断是否重连。
             session.result()
         except asyncio.CancelledError:
-            self._stop_audio()
+            await self._stop_audio()
             raise
         finally:
             for call_id in list(self._calls):
@@ -185,7 +195,7 @@ class App:
                 logger.info("正在重新连接")
         finally:
             tools.on_notify = None
-            self._stop_audio()
+            await self._stop_audio()
             if self.video:
                 await self.video.stop()
             tools.close_tools()

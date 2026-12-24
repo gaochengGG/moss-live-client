@@ -34,6 +34,12 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(config.moss.idle_timeout_s, 30)
             self.assertFalse(config.video.enabled)
             self.assertFalse(config.robot.enabled)
+            self.assertFalse(config.audio.aec.enabled)
+            self.assertIsNone(config.audio.aec.monitor)
+            self.assertEqual(config.audio.aec.delay_ms, 100)
+            aec = {"enabled": True, "monitor": "usb.monitor", "delay_ms": 60}
+            path.write_text(json.dumps({"moss": {"api_key": "secret"}, "audio": {"aec": aec}}))
+            self.assertEqual(vars(load_config().audio.aec), aec)
             path.write_text('{"moss":{"api_key":"secret"},"robot":{"enabled":true}}')
             self.assertTrue(load_config().robot.enabled)
             for bad in (
@@ -41,6 +47,9 @@ class ConfigTests(unittest.TestCase):
                 {"video": {"fps": 31}},
                 {"robot": {"enabled": "false"}},
                 {"audio": {"speaker": False}},
+                {"audio": {"aec": {"enabled": "false"}}},
+                {"audio": {"aec": {"delay_ms": -1}}},
+                {"audio": {"aec": {"monitor": 1}}},
                 {"moss": {"speed": 2}},
                 {"moss": {"prompts": "default"}},
                 {"moss": {"prompts": {"persona": "小麦"}}},
